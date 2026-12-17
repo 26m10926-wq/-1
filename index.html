@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D 축구 승부차기</title>
+  <!-- Three.js (3D 엔진) & PeerJS (다른 기기 실시간 방 연결) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; font-family: 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
+    body {
+      background: #0b132b;
+      color: #fff;
+      min-height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .hidden { display: none !important; }
+
+    /* 공통 버튼 및 인풋 */
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 12px;
+      font-weight: 700;
+      transition: transform 0.12s, filter 0.15s;
+    }
+    button:active { transform: scale(0.95); }
+    button:hover { filter: brightness(1.08); }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 2px solid #3a506b;
+      background: #1c2541;
+      color: #fff;
+      font-size: 15px;
+      outline: none;
+    }
+    input:focus { border-color: #5bc0be; }
+
+    /* 1. 로그인 화면 */
+    #screen-auth {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at top, #1c2541 0%, #0b132b 100%);
+      padding: 20px;
+    }
+    .auth-card {
+      background: rgba(28, 37, 65, 0.92);
+      border: 2px solid #3a506b;
+      border-radius: 20px;
+      padding: 32px 28px;
+      width: 100%;
+      max-width: 380px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+    .auth-card h1 { font-size: 28px; margin-bottom: 8px; color: #5bc0be; }
+    .auth-card p { font-size: 14px; color: #a9bcd0; margin-bottom: 24px; }
+    .auth-btns { display: flex; flex-direction: column; gap: 12px; }
+    .btn-primary { background: #2ec4b6; color: #0b132b; padding: 14px; font-size: 16px; }
+    .btn-secondary { background: #3a506b; color: #fff; padding: 14px; font-size: 16px; }
+    .btn-guest { background: #ff9f1c; color: #0b132b; padding: 14px; font-size: 16px; }
+
+    /* 2. 상단 6개 작은 상자 (헤더) */
+    #top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      background: rgba(11, 19, 43, 0.92);
+      border-bottom: 2px solid #1c2541;
+      z-index: 20;
+    }
+    .top-box {
+      flex: 1;
+      min-width: 74px;
+      background: #1c2541;
+      border: 1.5px solid #3a506b;
+      color: #fff;
+      padding: 9px 10px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .top-box.coin-box {
+      background: #2b230f;
+      border-color: #f4b400;
+      color: #ffd166;
+      cursor: default;
+    }
+    .top-box.logout-box {
+      background: #3d1c24;
+      border-color: #e63946;
+      color: #ffb3ba;
+    }
+
+    /* 3. 메인 로비 (중앙 큰 상자 3개) */
+    #screen-lobby {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at center, #1d3557 0%, #0b132b 100%);
+    }
+    .welcome-text { font-size: 18px; margin-bottom: 28px; color: #e0fbfc; font-weight: 700; }
+    .big-box-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      width: 100%;
+      max-width: 820px;
+    }
+    @media (max-width: 680px) {
+      .big-box-grid { grid-template-columns: 1fr; max-width: 340px; }
+    }
+    .big-box {
+      background: linear-gradient(145deg, #1c2541, #263859);
+      border: 3px solid #5bc0be;
+      border-radius: 22px;
+      padding: 40px 20px;
+      text-align: center;
+      color: #fff;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.4);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .big-box .icon { font-size: 46px; }
+    .big-box .label { font-size: 22px; font-weight: 800; }
+    .big-box.extra { border-color: #6c757d; opacity: 0.85; }
+
+    /* 방 선택 화면 (방 만들기 / 방 들어가기) */
+    #screen-room {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at center, #1d3557 0%, #0b132b 100%);
+    }
+    .room-box-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 20px;
+      width: 100%;
+      max-width: 560px;
+      margin-bottom: 20px;
+    }
+    .room-code-display {
+      font-size: 38px;
+      letter-spacing: 6px;
+      font-weight: 900;
+      color: #ffd166;
+      background: #0b132b;
+      padding: 16px 28px;
+      border-radius: 14px;
+      border: 2px dashed #ffd166;
+      margin: 14px 0;
+    }
+
+    /* 4. VS 연출 & 룰렛 화면 */
+    #screen-vs {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(11, 19, 43, 0.96);
+    }
+    .vs-container {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 32px;
+      flex-wrap: wrap;
+    }
+    .player-badge {
+      width: 180px;
+      height: 210px;
+      background: linear-gradient(160deg, #0077b6, #023e8a); /* 파란 배경 */
+      border: 4px solid #90e0ef;
+      border-radius: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      box-shadow: 0 0 30px rgba(0, 180, 216, 0.45);
+    }
+    .player-badge .avatar { font-size: 64px; }
+    .player-badge .name { font-size: 18px; font-weight: 800; color: #fff; text-align: center; padding: 0 8px; }
+    .vs-text { font-size: 46px; font-weight: 900; color: #ffd166; text-shadow: 0 0 18px rgba(255,209,102,0.6); }
+
+    /* 룰렛 */
+    .roulette-wrap {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+    .roulette-pointer {
+      width: 0;
+      height: 0;
+      border-left: 16px solid transparent;
+      border-right: 16px solid transparent;
+      border-top: 28px solid #ff4d6d;
+      z-index: 2;
+      margin-bottom: -14px;
+    }
+    .roulette-wheel {
+      width: 260px;
+      height: 260px;
+      border-radius: 50%;
+      border: 6px solid #fff;
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(90deg, #0077b6 50%, #e63946 50%);
+      transition: transform 3.2s cubic-bezier(0.15, 0.85, 0.25, 1);
+      box-shadow: 0 0 35px rgba(255,255,255,0.2);
+    }
+    .wheel-half-left, .wheel-half-right {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      font-weight: 900;
+      color: #fff;
+      text-align: center;
+      padding: 8px;
+      word-break: break-all;
+    }
+    .wheel-half-left { left: 0; }
+    .wheel-half-right { right: 0; }
+    #roulette-msg { font-size: 26px; font-weight: 900; color: #ffd166; min-height: 36px; text-align: center; }
+
+    /* 5. 3D 게임 화면 */
+    #screen-game {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+      background: #1b4332;
+    }
+    #canvas-container { width: 100%; height: 100%; touch-action: none; }
+    .scoreboard {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(11, 19, 43, 0.85);
+      border: 2px solid #5bc0be;
+      border-radius: 16px;
+      padding: 8px 22px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 16px;
+      font-weight: 800;
+      z-index: 10;
+      white-space: nowrap;
+    }
+    .scoreboard .score-num { font-size: 24px; color: #ffd166; }
+    .game-status {
+      position: absolute;
+      top: 70px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.65);
+      padding: 8px 20px;
+      border-radius: 20px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #e0fbfc;
+      z-index: 10;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .drag-guide {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(11, 19, 43, 0.78);
+      padding: 10px 22px;
+      border-radius: 12px;
+      font-size: 14px;
+      color: #ffd166;
+      font-weight: 700;
+      pointer-events: none;
+      z-index: 10;
+    }
+    #drag-line {
+      position: absolute;
+      pointer-events: none;
+      z-index: 9;
+      inset: 0;
+    }
+    #result-banner {
+      position: absolute;
+      top: 42%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 46px;
+      font-weight: 900;
+      text-shadow: 0 4px 20px rgba(0,0,0,0.8);
+      z-index: 15;
+      pointer-events: none;
+    }
+
+    /* 모달 */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+      padding: 16px;
+    }
+    .modal {
+      background: #1c2541;
+      border: 2px solid #5bc0be;
+      border-radius: 18px;
+      padding: 24px;
+      width: 100%;
+      max-width: 480px;
+      max-height: 86vh;
+      overflow-y: auto;
+      position: relative;
+    }
+    .modal h2 { font-size: 22px; margin-bottom: 16px; color: #5bc0be; text-align: center; }
+    .modal-close {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      background: #3a506b;
+      color: #fff;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      font-size: 16px;
+    }
+    .store-section-title { font-size: 16px; font-weight: 800; color: #ffd166; margin: 14px 0 8px; }
+    .store-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    .store-item {
+      background: #0b132b;
+      border: 1.5px solid #3a506b;
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .store-item.equipped { border-color: #2ec4b6; }
+    .color-swatch {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      margin: 0 auto;
+      border: 2px solid #fff;
+    }
+    .form-group { margin-bottom: 14px; text-align: left; }
+    .form-group label { display: block; font-size: 13px; color: #a9bcd0; margin-bottom: 6px; }
+    .toast {
+      position: fixed;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1c2541;
+      border: 2px solid #ffd166;
+      color: #fff;
+      padding: 12px 24px;
+      border-radius: 12px;
+      font-weight: 700;
+      z-index: 100;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. 로그인 화면 -->
+  <div id="screen-auth">
+    <div class="auth-card">
+      <h1>⚽ 3D 승부차기</h1>
+      <p>로그인하면 코인과 스토어 아이템이 저장됩니다.</p>
+      <div class="auth-btns">
+        <button class="btn-primary" onclick="openAuthModal('login')">로그인</button>
+        <button class="btn-secondary" onclick="openAuthModal('signup')">회원가입</button>
+        <button class="btn-guest" onclick="playAsGuest()">게스트로 플레이</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 상단 6개 작은 상자 -->
+  <div id="top-bar" class="hidden">
+    <button class="top-box" onclick="openStore()">🛒 스토어</button>
+    <button class="top-box" onclick="openSettings()">⚙️ 설정</button>
+    <button class="top-box" onclick="openCodeModal()">🎁 코드</button>
+    <button class="top-box" onclick="openSoundModal()">🔊 소리</button>
+    <button class="top-box logout-box" onclick="logout()">🚪 로그아웃</button>
+    <div class="top-box coin-box">💰 <span id="hud-coins">0</span></div>
+  </div>
+
+  <!-- 3. 메인 로비 (중앙 큰 상자 3개) -->
+  <div id="screen-lobby" class="hidden">
+    <div class="welcome-text"><span id="lobby-nickname"></span>님, 환영합니다!</div>
+    <div class="big-box-grid">
+      <button class="big-box" onclick="goRoomScreen()">
+        <div class="icon">🏟️</div>
+        <div class="label">방</div>
+      </button>
+      <button class="big-box" onclick="startAIMatch()">
+        <div class="icon">🤖</div>
+        <div class="label">AI와 대결</div>
+      </button>
+      <button class="big-box extra" onclick="showToast('아직 이벤트가 열리지 않았어요!')">
+        <div class="icon">🔒</div>
+        <div class="label">번외게임</div>
+      </button>
+    </div>
+  </div>
+
+  <!-- 3-1. 방 화면 -->
+  <div id="screen-room" class="hidden">
+    <h2 style="margin-bottom: 24px; color: #5bc0be;">친구와 멀티플레이 방</h2>
+    <div class="room-box-grid">
+      <button class="big-box" onclick="createRoom()">
+        <div class="icon">➕</div>
+        <div class="label">방 만들기</div>
+      </button>
+      <button class="big-box" onclick="openJoinModal()">
+        <div class="icon">🚪</div>
+        <div class="label">방 들어가기</div>
+      </button>
+    </div>
+    <div id="host-wait-box" class="hidden" style="text-align:center;">
+      <p>아래 번호를 친구에게 알려주세요!</p>
+      <div class="room-code-display" id="created-room-code">------</div>
+      <p style="color:#a9bcd0;">상대방이 들어올 때까지 기다리는 중...</p>
+    </div>
+    <button class="btn-secondary" style="margin-top:20px; padding:12px 28px;" onclick="backToLobby()">← 뒤로가기</button>
+  </div>
+
+  <!-- 4. VS 연출 및 룰렛 화면 -->
+  <div id="screen-vs" class="hidden">
+    <div id="vs-stage" class="vs-container">
+      <div class="player-badge">
+        <div class="avatar">⚽</div>
+        <div class="name" id="vs-my-name">나</div>
+      </div>
+      <div class="vs-text">VS</div>
+      <div class="player-badge">
+        <div class="avatar" id="vs-opp-avatar">🧤</div>
+        <div class="name" id="vs-opp-name">상대</div>
+      </div>
+    </div>
+
+    <div id="roulette-stage" class="roulette-wrap hidden">
+      <div class="roulette-pointer"></div>
+      <div class="roulette-wheel" id="roulette-wheel">
+        <div class="wheel-half-left" id="wheel-name-left">나</div>
+        <div class="wheel-half-right" id="wheel-name-right">상대</div>
+      </div>
+      <div id="roulette-msg">순서를 정하는 중...</div>
+    </div>
+  </div>
+
+  <!-- 5. 3D 승부차기 게임 화면 -->
+  <div id="screen-game" class="hidden">
+    <div class="scoreboard">
+      <span id="sb-my-name">나</span>
+      <span class="score-num"><span id="sb-my-score">0</span> : <span id="sb-opp-score">0</span></span>
+      <span id="sb-opp-name">상대</span>
+      <span style="color:#5bc0be; font-size:14px;">(<span id="sb-round">1</span>/5)</span>
+    </div>
+    <div class="game-status" id="game-status">준비 중...</div>
+    <div id="result-banner"></div>
+    <svg id="drag-line"></svg>
+    <div id="canvas-container"></div>
+    <div class="drag-guide" id="drag-guide">공을 원하는 방향으로 드래그해서 놓으세요!</div>
+  </div>
+
+  <!-- 모달 컨테이너 -->
+  <div id="modal-root" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal()">
+    <div class="modal" id="modal-content"></div>
+  </div>
+
+  <!-- 토스트 메세지 -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    // =========================================
+    // 1. 스토어 데이터 (키퍼 5종, 유니폼 20종)
+    // =========================================
+    const KEEPERS = [
+      { id: 'basic', name: '기본 키퍼', price: 0, saveRate: 0.22, color: '#6c757d' },
+      { id: 'amateur', name: '아마추어 키퍼', price: 150, saveRate: 0.36, color: '#4cc9f0' },
+      { id: 'pro', name: '프로 키퍼', price: 300, saveRate: 0.50, color: '#4361ee' },
+      { id: 'player', name: '선수 키퍼', price: 450, saveRate: 0.65, color: '#9b5de5' },
+      { id: 'god', name: '신 키퍼', price: 10000, saveRate: 0.85, color: '#ffd166' }
+    ];
+
+    const UNIFORMS = [
+      { id: 'u1', name: '클래식 블루', color: '#0077b6', price: 100 },
+      { id: 'u2', name: '크림슨 레드', color: '#e63946', price: 100 },
+      { id: 'u3', name: '포레스트 그린', color: '#2a9d8f', price: 100 },
+      { id: 'u4', name: '골드 옐로우', color: '#f4b400', price: 100 },
+      { id: 'u5', name: '로얄 퍼플', color: '#7209b7', price: 120 },
+      { id: 'u6', name: '네온 오렌지', color: '#f77f00', price: 120 },
+      { id: 'u7', name: '미드나잇 블랙', color: '#1b1f24', price: 150 },
+      { id: 'u8', name: '스노우 화이트', color: '#f8f9fa', price: 150 },
+      { id: 'u9', name: '스카이 민트', color: '#48cae4', price: 150 },
+      { id: 'u10', name: '핫 핑크', color: '#ff4d6d', price: 150 },
+      { id: 'u11', name: '에메랄드', color: '#06d6a0', price: 180 },
+      { id: 'u12', name: '코랄 피치', color: '#ff7b54', price: 180 },
+      { id: 'u13', name: '딥 네이비', color: '#1d3557', price: 180 },
+      { id: 'u14', name: '라임 라쉬', color: '#8ac926', price: 180 },
+      { id: 'u15', name: '버건디 와인', color: '#6a040f', price: 200 },
+      { id: 'u16', name: '라벤더 미스트', color: '#b8b8ff', price: 200 },
+      { id: 'u17', name: '실버 그레이', color: '#adb5bd', price: 200 },
+      { id: 'u18', name: '시안 웨이브', color: '#00b4d8', price: 220 },
+      { id: 'u19', name: '선셋 마젠타', color: '#b5179e', price: 250 },
+      { id: 'u20', name: '챔피언 골드', color: '#ffd700', price: 500 }
+    ];
+
+    // =========================================
+    // 2. 계정 및 저장 관리 (localStorage)
+    // =========================================
+    let currentUser = null;
+    function getUsersDB() { return JSON.parse(localStorage.getItem('soccer_users_db') || '{}'); }
+    function saveUsersDB(db) { localStorage.setItem('soccer_users_db', JSON.stringify(db)); }
+    function saveCurrentUser() {
+      if (!currentUser || currentUser.isGuest) return;
+      const db = getUsersDB();
+      db[currentUser.id] = currentUser;
+      saveUsersDB(db);
+      updateHUD();
+    }
+
+    function openAuthModal(mode) {
+      const isLogin = mode === 'login';
+      showModal(`
+        <h2>${isLogin ? '로그인' : '회원가입'}</h2>
+        <div class="form-group">
+          <label>아이디</label>
+          <input type="text" id="auth-id" placeholder="아이디 입력" />
+        </div>
+        <div class="form-group">
+          <label>비밀번호</label>
+          <input type="password" id="auth-pw" placeholder="비밀번호 입력" />
+        </div>
+        ${!isLogin ? `
+          <div class="form-group">
+            <label>닉네임</label>
+            <input type="text" id="auth-nick" placeholder="게임에서 쓸 닉네임" />
+          </div>
+        ` : ''}
+        <button class="btn-primary" style="width:100%;" onclick="${isLogin ? 'doLogin()' : 'doSignup()'}">${isLogin ? '로그인하기' : '가입하기'}</button>
+      `);
+    }
+
+    function doSignup() {
+      const id = document.getElementById('auth-id').value.trim();
+      const pw = document.getElementById('auth-pw').value.trim();
+      const nick = document.getElementById('auth-nick').value.trim() || id;
+      if (!id || !pw) return showToast('아이디와 비밀번호를 입력하세요.');
+      const db = getUsersDB();
+      if (db[id]) return showToast('이미 존재하는 아이디입니다.');
+      db[id] = {
+        id, pw, nickname: nick, coins: 0,
+        ownedKeepers: ['basic'], equippedKeeper: 'basic',
+        ownedUniforms: ['u1'], equippedUniform: 'u1',
+        usedCodes: []
+      };
+      saveUsersDB(db);
+      currentUser = db[id];
+      closeModal();
+      enterLobby();
+      showToast('회원가입 완료!');
+    }
+
+    function doLogin() {
+      const id = document.getElementById('auth-id').value.trim();
+      const pw = document.getElementById('auth-pw').value.trim();
+      const db = getUsersDB();
+      if (!db[id] || db[id].pw !== pw) return showToast('아이디 또는 비밀번호가 틀렸습니다.');
+      currentUser = db[id];
+      closeModal();
+      enterLobby();
+    }
+
+    function playAsGuest() {
+      currentUser = {
+        id: 'guest', pw: '', nickname: '게스트' + Math.floor(100 + Math.random()*900),
+        coins: 0, isGuest: true,
+        ownedKeepers: ['basic'], equippedKeeper: 'basic',
+        ownedUniforms: ['u1'], equippedUniform: 'u1',
+        usedCodes: []
+      };
+      enterLobby();
+    }
+
+    function logout() {
+      if (peer) { peer.destroy(); peer = null; }
+      currentUser = null;
+      document.getElementById('top-bar').classList.add('hidden');
+      document.getElementById('screen-lobby').classList.add('hidden');
+      document.getElementById('screen-room').classList.add('hidden');
+      document.getElementById('screen-game').classList.add('hidden');
+      document.getElementById('screen-auth').classList.remove('hidden');
+      stopBGM();
+    }
+
+    function enterLobby() {
+      document.getElementById('screen-auth').classList.add('hidden');
+      document.getElementById('screen-room').classList.add('hidden');
+      document.getElementById('screen-game').classList.add('hidden');
+      document.getElementById('top-bar').classList.remove('hidden');
+      document.getElementById('screen-lobby').classList.remove('hidden');
+      updateHUD();
+      initAudio();
+    }
+
+    function updateHUD() {
+      if (!currentUser) return;
+      document.getElementById('hud-coins').textContent = currentUser.coins;
+      document.getElementById('lobby-nickname').textContent = currentUser.nickname;
+    }
+
+    // =========================================
+    // 3. 소리 (Web Audio API 합성 배경음 & 효과음)
+    // =========================================
+    let audioCtx = null;
+    let bgmGain = null;
+    let sfxGain = null;
+    let bgmInterval = null;
+    let bgmVol = 0.25;
+    let sfxVol = 0.6;
+
+    function initAudio() {
+      if (audioCtx) return;
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      bgmGain = audioCtx.createGain();
+      bgmGain.gain.value = bgmVol;
+      bgmGain.connect(audioCtx.destination);
+      sfxGain = audioCtx.createGain();
+      sfxGain.gain.value = sfxVol;
+      sfxGain.connect(audioCtx.destination);
+      startBGM();
+    }
+
+    function startBGM() {
+      if (bgmInterval) return;
+      const notes = [261.63, 293.66, 329.63, 392.00, 329.63, 293.66, 261.63, 196.00];
+      let idx = 0;
+      bgmInterval = setInterval(() => {
+        if (!audioCtx || audioCtx.state !== 'running' || bgmVol <= 0.01) return;
+        const osc = audioCtx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.value = notes[idx % notes.length];
+        osc.connect(bgmGain);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.35);
+        idx++;
+      }, 420);
+    }
+
+    function stopBGM() {
+      if (bgmInterval) { clearInterval(bgmInterval); bgmInterval = null; }
+    }
+
+    function playSFX(type) {
+      if (!audioCtx) return;
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.connect(g);
+      g.connect(sfxGain);
+      const now = audioCtx.currentTime;
+      if (type === 'kick') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(40, now + 0.15);
+        g.gain.setValueAtTime(0.9, now);
+        g.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
+        osc.start(now); osc.stop(now + 0.18);
+      } else if (type === 'goal') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.1);
+        osc.frequency.setValueAtTime(783.99, now + 0.2);
+        g.gain.setValueAtTime(0.3, now);
+        g.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+        osc.start(now); osc.stop(now + 0.45);
+      } else if (type === 'save') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(180, now);
+        osc.frequency.linearRampToValueAtTime(95, now + 0.25);
+        g.gain.setValueAtTime(0.35, now);
+        g.gain.exponentialRampToValueAtTime(0.01, now + 0.28);
+        osc.start(now); osc.stop(now + 0.28);
+      }
+    }
+
+    function openSoundModal() {
+      showModal(`
+        <h2>🔊 소리 설정</h2>
+        <div class="form-group">
+          <label>배경음악 볼륨: <span id="bgm-lbl">${Math.round(bgmVol*100)}</span>%</label>
+          <input type="range" min="0" max="100" value="${Math.round(bgmVol*100)}" style="width:100%;"
+            oninput="bgmVol=this.value/100; if(bgmGain) bgmGain.gain.value=bgmVol; document.getElementById('bgm-lbl').textContent=this.value;" />
+        </div>
+        <div class="form-group">
+          <label>효과음 볼륨: <span id="sfx-lbl">${Math.round(sfxVol*100)}</span>%</label>
+          <input type="range" min="0" max="100" value="${Math.round(sfxVol*100)}" style="width:100%;"
+            oninput="sfxVol=this.value/100; if(sfxGain) sfxGain.gain.value=sfxVol; document.getElementById('sfx-lbl').textContent=this.value;" />
+        </div>
+      `);
+    }
+
+    // =========================================
+    // 4. 스토어, 설정, 코드 모달
+    // =========================================
+    function openStore() {
+      let html = `<h2>🛒 스토어</h2>`;
+      html += `<div class="store-section-title">🧤 키퍼</div><div class="store-grid">`;
+      KEEPERS.forEach(k => {
+        const owned = currentUser.ownedKeepers.includes(k.id);
+        const equipped = currentUser.equippedKeeper === k.id;
+        html += `
+          <div class="store-item ${equipped ? 'equipped' : ''}">
+            <div style="font-weight:800; color:${k.color};">${k.name}</div>
+            <div style="font-size:12px; color:#a9bcd0;">방어 확률 ${Math.round(k.saveRate*100)}%</div>
+            ${owned
+              ? `<button class="${equipped ? 'btn-secondary' : 'btn-primary'}" style="padding:7px;font-size:13px;" onclick="equipKeeper('${k.id}')">${equipped ? '장착중' : '이미 보유중'}</button>`
+              : `<button class="btn-guest" style="padding:7px;font-size:13px;" onclick="buyKeeper('${k.id}')">${k.price} 코인</button>`
+            }
+          </div>`;
+      });
+      html += `</div><div class="store-section-title">👕 유니폼 (20종)</div><div class="store-grid">`;
+      UNIFORMS.forEach(u => {
+        const owned = currentUser.ownedUniforms.includes(u.id);
+        const equipped = currentUser.equippedUniform === u.id;
+        html += `
+          <div class="store-item ${equipped ? 'equipped' : ''}">
+            <div class="color-swatch" style="background:${u.color};"></div>
+            <div style="font-size:13px; font-weight:700;">${u.name}</div>
+            ${owned
+              ? `<button class="${equipped ? 'btn-secondary' : 'btn-primary'}" style="padding:6px;font-size:12px;" onclick="equipUniform('${u.id}')">${equipped ? '장착중' : '착용하기'}</button>`
+              : `<button class="btn-guest" style="padding:6px;font-size:12px;" onclick="buyUniform('${u.id}')">${u.price} 코인</button>`
+            }
+          </div>`;
+      });
+      html += `</div>`;
+      showModal(html);
+    }
+
+    function buyKeeper(id) {
+      const k = KEEPERS.find(x => x.id === id);
+      if (currentUser.coins < k.price) return showToast('코인이 부족합니다!');
+      currentUser.coins -= k.price;
+      currentUser.ownedKeepers.push(id);
+      currentUser.equippedKeeper = id;
+      saveCurrentUser();
+      updateHUD();
+      openStore();
+      showToast(`${k.name} 구매 완료!`);
+    }
+    function equipKeeper(id) {
+      currentUser.equippedKeeper = id;
+      saveCurrentUser();
+      openStore();
+    }
+    function buyUniform(id) {
+      const u = UNIFORMS.find(x => x.id === id);
+      if (currentUser.coins < u.price) return showToast('코인이 부족합니다!');
+      currentUser.coins -= u.price;
+      currentUser.ownedUniforms.push(id);
+      currentUser.equippedUniform = id;
+      saveCurrentUser();
+      updateHUD();
+      openStore();
+      showToast(`${u.name} 구매 완료!`);
+    }
+    function equipUniform(id) {
+      currentUser.equippedUniform = id;
+      saveCurrentUser();
+      openStore();
+    }
+
+    function openSettings() {
+      showModal(`
+        <h2>⚙️ 설정</h2>
+        <div class="form-group">
+          <label>새 닉네임</label>
+          <input type="text" id="set-nick" value="${currentUser.nickname}" />
+        </div>
+        <div class="form-group">
+          <label>새 비밀번호 (게스트는 변경 불가)</label>
+          <input type="password" id="set-pw" placeholder="변경할 비밀번호 입력" />
+        </div>
+        <button class="btn-primary" style="width:100%;" onclick="saveSettings()">저장하기</button>
+      `);
+    }
+    function saveSettings() {
+      const nick = document.getElementById('set-nick').value.trim();
+      const pw = document.getElementById('set-pw').value.trim();
+      if (nick) currentUser.nickname = nick;
+      if (pw && !currentUser.isGuest) currentUser.pw = pw;
+      saveCurrentUser();
+      updateHUD();
+      closeModal();
+      showToast('설정이 저장되었습니다.');
+    }
+
+    function openCodeModal() {
+      showModal(`
+        <h2>🎁 코드 입력</h2>
+        <div class="form-group">
+          <input type="text" id="promo-code-input" placeholder="코드를 입력하세요" />
+        </div>
+        <button class="btn-primary" style="width:100%;" onclick="redeemCode()">확인</button>
+      `);
+    }
+    function redeemCode() {
+      const code = document.getElementById('promo-code-input').value.trim();
+      if (code === '최규호바보') {
+        currentUser.coins += 150;
+        showToast('코인 150개를 획득했습니다!');
+      } else if (code === '최규동') {
+        currentUser.coins += 200;
+        showToast('코인 200개를 획득했습니다!');
+      } else if (code === '흥칫뿡') {
+        currentUser.ownedKeepers = KEEPERS.map(k => k.id);
+        currentUser.ownedUniforms = UNIFORMS.map(u => u.id);
+        currentUser.coins += 100000;
+        showToast('스토어 전체 해금 + 코인 100,000개 지급!');
+      } else {
+        showToast('코드가 없습니다.');
+        return;
+      }
+      saveCurrentUser();
+      updateHUD();
+      closeModal();
+    }
+
+    // =========================================
+    // 5. 방 만들기 / 들어가기 (PeerJS 실시간 멀티)
+    // =========================================
+    let peer = null;
+    let conn = null;
+    let isMultiplayer = false;
+    let isHost = false;
+    let oppInfo = { nickname: 'AI', keeperId: 'basic', uniformId: 'u2' };
+
+    function goRoomScreen() {
+      document.getElementById('screen-lobby').classList.add('hidden');
+      document.getElementById('screen-room').classList.remove('hidden');
+      document.getElementById('host-wait-box').classList.add('hidden');
+    }
+    function backToLobby() {
+      if (peer) { peer.destroy(); peer = null; }
+      document.getElementById('screen-room').classList.add('hidden');
+      document.getElementById('screen-lobby').classList.remove('hidden');
+    }
+
+    function createRoom() {
+      const code = String(Math.floor(100000 + Math.random() * 899999)); // 6자리 무작위 숫자
+      document.getElementById('created-room-code').textContent = code;
+      document.getElementById('host-wait-box').classList.remove('hidden');
+      isHost = true;
+      isMultiplayer = true;
+
+      if (peer) peer.destroy();
+      peer = new Peer('soccer-pk-' + code);
+      peer.on('connection', (connection) => {
+        conn = connection;
+        setupPeerHandlers();
+        conn.on('open', () => {
+          conn.send({
+            type: 'hello',
+            nickname: currentUser.nickname,
+            keeperId: currentUser.equippedKeeper,
+            uniformId: currentUser.equippedUniform
+          });
+        });
+      });
+      peer.on('error', () => showToast('방 생성 오류가 발생했습니다. 다시 시도하세요.'));
+    }
+
+    function openJoinModal() {
+      showModal(`
+        <h2>방 들어가기</h2>
+        <div class="form-group">
+          <label>방 번호 (5~8자리 숫자)</label>
+          <input type="text" id="join-code-input" placeholder="방 번호 입력" />
+        </div>
+        <button class="btn-primary" style="width:100%;" onclick="joinRoom()">입장하기</button>
+      `);
+    }
+
+    function joinRoom() {
+      const code = document.getElementById('join-code-input').value.trim();
+      if (!code) return showToast('방 번호를 입력하세요.');
+      isHost = false;
+      isMultiplayer = true;
+      closeModal();
+      showToast('방에 연결하는 중...');
+
+      if (peer) peer.destroy();
+      peer = new Peer();
+      peer.on('open', () => {
+        conn = peer.connect('soccer-pk-' + code);
+        setupPeerHandlers();
+        conn.on('open', () => {
+          conn.send({
+            type: 'hello',
+            nickname: currentUser.nickname,
+            keeperId: currentUser.equippedKeeper,
+            uniformId: currentUser.equippedUniform
+          });
+        });
+      });
+      peer.on('error', () => showToast('방을 찾을 수 없습니다. 번호를 확인하세요.'));
+    }
+
+    function setupPeerHandlers() {
+      conn.on('data', (data) => {
+        if (data.type === 'hello') {
+          oppInfo = { nickname: data.nickname, keeperId: data.keeperId, uniformId: data.uniformId };
+          if (isHost) {
+            const firstShooterIsHost = Math.random() < 0.5;
+            conn.send({ type: 'start_vs', firstIsHost: firstShooterIsHost });
+            startVSSequence(firstShooterIsHost);
+          }
+        } else if (data.type === 'start_vs') {
+          startVSSequence(data.firstIsHost);
+        } else if (data.type === 'shot_result') {
+          applyRemoteShot(data.targetX, data.targetY, data.keeperDir, data.isGoal);
+        }
+      });
+    }
+
+    // =========================================
+    // 6. AI 대전 시작 & VS(5초) + 룰렛(2초 후 회전)
+    // =========================================
+    function startAIMatch() {
+      isMultiplayer = false;
+      isHost = true;
+      const randKeeper = KEEPERS[Math.floor(Math.random() * KEEPERS.length)];
+      const randUniform = UNIFORMS[Math.floor(Math.random() * UNIFORMS.length)];
+      oppInfo = { nickname: 'AI (' + randKeeper.name + ')', keeperId: randKeeper.id, uniformId: randUniform.id };
+      const firstIsMe = Math.random() < 0.5;
+      startVSSequence(firstIsMe);
+    }
+
+    let myTurnToShoot = true;
+    let myScore = 0, oppScore = 0;
+    let shotsTakenByMe = 0, shotsTakenByOpp = 0;
+
+    function startVSSequence(firstIsHost) {
+      document.getElementById('screen-lobby').classList.add('hidden');
+      document.getElementById('screen-room').classList.add('hidden');
+      document.getElementById('screen-vs').classList.remove('hidden');
+      document.getElementById('vs-stage').classList.remove('hidden');
+      document.getElementById('roulette-stage').classList.add('hidden');
+
+      document.getElementById('vs-my-name').textContent = currentUser.nickname;
+      document.getElementById('vs-opp-name').textContent = oppInfo.nickname;
+      document.getElementById('vs-opp-avatar').textContent = isMultiplayer ? '⚽' : '🤖';
+
+      const myFirst = isHost ? firstIsHost : !firstIsHost;
+
+      // 5초 기다렸다가 룰렛 띄우기
+      setTimeout(() => {
+        document.getElementById('vs-stage').classList.add('hidden');
+        document.getElementById('roulette-stage').classList.remove('hidden');
+        document.getElementById('wheel-name-left').textContent = currentUser.nickname;
+        document.getElementById('wheel-name-right').textContent = oppInfo.nickname;
+        document.getElementById('roulette-msg').textContent = '2초 뒤 룰렛이 돌아갑니다!';
+
+        const wheel = document.getElementById('roulette-wheel');
+        wheel.style.transition = 'none';
+        wheel.style.transform = 'rotate(0deg)';
+
+        // 2초 뒤 룰렛 자동 회전
+        setTimeout(() => {
+          wheel.style.transition = 'transform 3.2s cubic-bezier(0.15, 0.85, 0.25, 1)';
+          const targetDeg = myFirst ? (360 * 5 + 270) : (360 * 5 + 90);
+          wheel.style.transform = `rotate(${targetDeg}deg)`;
+
+          setTimeout(() => {
+            const winnerName = myFirst ? currentUser.nickname : oppInfo.nickname;
+            document.getElementById('roulette-msg').textContent = `${winnerName}의 시작!`;
+
+            setTimeout(() => {
+              document.getElementById('screen-vs').classList.add('hidden');
+              start3DMatch(myFirst);
+            }, 1500);
+          }, 3300);
+        }, 2000);
+      }, 5000);
+    }
+
+    // =========================================
+    // 7. Three.js 3D 축구 경기장 및 승부차기 로직
+    // =========================================
+    let scene, camera, renderer, ball, keeperMesh, keeperBody;
+    let isAnimatingShot = false;
+    let canDrag = false;
+    let dragStart = null;
+
+    function start3DMatch(myFirst) {
+      myScore = 0; oppScore = 0;
+      shotsTakenByMe = 0; shotsTakenByOpp = 0;
+      myTurnToShoot = myFirst;
+
+      document.getElementById('screen-game').classList.remove('hidden');
+      document.getElementById('sb-my-name').textContent = currentUser.nickname;
+      document.getElementById('sb-opp-name').textContent = oppInfo.nickname;
+      updateScoreboard();
+
+      if (!renderer) initThreeJS();
+      resetPositions();
+      prepareTurn();
+    }
+
+    function initThreeJS() {
+      const container = document.getElementById('canvas-container');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x87ceeb);
+      scene.fog = new THREE.Fog(0x87ceeb, 18, 55);
+
+      camera = new THREE.PerspectiveCamera(55, container.clientWidth / container.clientHeight, 0.1, 100);
+      camera.position.set(0, 2.3, 10.5);
+      camera.lookAt(0, 1.3, 0);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      container.appendChild(renderer.domElement);
+
+      // 조명
+      scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+      const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+      sun.position.set(8, 16, 10);
+      scene.add(sun);
+
+      // 잔디
+      const grass = new THREE.Mesh(
+        new THREE.PlaneGeometry(40, 40),
+        new THREE.MeshLambertMaterial({ color: 0x2d6a4f })
+      );
+      grass.rotation.x = -Math.PI / 2;
+      scene.add(grass);
+
+      // 골대
+      const postMat = new THREE.MeshPhongMaterial({ color: 0xffffff });
+      const leftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 3.2), postMat);
+      leftPost.position.set(-4, 1.6, 0);
+      const rightPost = leftPost.clone();
+      rightPost.position.set(4, 1.6, 0);
+      const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 8.2), postMat);
+      crossbar.rotation.z = Math.PI / 2;
+      crossbar.position.set(0, 3.2, 0);
+      scene.add(leftPost, rightPost, crossbar);
+
+      // 골망(반투명)
+      const net = new THREE.Mesh(
+        new THREE.PlaneGeometry(8, 3.2),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.35 })
+      );
+      net.position.set(0, 1.6, -0.6);
+      scene.add(net);
+
+      // 키퍼
+      keeperMesh = new THREE.Group();
+      keeperBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 1.6, 0.4),
+        new THREE.MeshPhongMaterial({ color: 0xe63946 })
+      );
+      keeperBody.position.y = 0.9;
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.32),
+        new THREE.MeshPhongMaterial({ color: 0xffd166 })
+      );
+      head.position.y = 2.0;
+      keeperMesh.add(keeperBody, head);
+      keeperMesh.position.set(0, 0, 0.6);
+      scene.add(keeperMesh);
+
+      // 공
+      ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.32, 20, 20),
+        new THREE.MeshPhongMaterial({ color: 0xffffff })
+      );
+      ball.position.set(0, 0.32, 7.2);
+      scene.add(ball);
+
+      window.addEventListener('resize', () => {
+        if (!renderer) return;
+        camera.aspect = container.clientWidth / container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+      });
+
+      // 드래그 이벤트 (공 차기)
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        if (!canDrag || isAnimatingShot) return;
+        dragStart = { x: e.clientX, y: e.clientY };
+      });
+      renderer.domElement.addEventListener('pointermove', (e) => {
+        if (!dragStart) return;
+        const svg = document.getElementById('drag-line');
+        svg.innerHTML = `<line x1="${dragStart.x}" y1="${dragStart.y}" x2="${e.clientX}" y2="${e.clientY}" stroke="#ffd166" stroke-width="5" stroke-dasharray="8 6" />`;
+      });
+      renderer.domElement.addEventListener('pointerup', (e) => {
+        if (!dragStart) return;
+        const dx = e.clientX - dragStart.x;
+        const dy = dragStart.y - e.clientY;
+        document.getElementById('drag-line').innerHTML = '';
+        dragStart = null;
+        if (Math.abs(dx) < 15 && dy < 15) return;
+        canDrag = false;
+        fireMyShot(dx, dy);
+      });
+
+      animateThree();
+    }
+
+    function animateThree() {
+      requestAnimationFrame(animateThree);
+      if (renderer) renderer.render(scene, camera);
+    }
+
+    function resetPositions() {
+      ball.position.set(0, 0.32, 7.2);
+      keeperMesh.position.set(0, 0, 0.6);
+      keeperMesh.rotation.z = 0;
+      const activeKeeperId = myTurnToShoot ? oppInfo.keeperId : currentUser.equippedKeeper;
+      const kData = KEEPERS.find(x => x.id === activeKeeperId) || KEEPERS[0];
+      keeperBody.material.color.set(kData.color);
+      document.getElementById('result-banner').textContent = '';
+    }
+
+    function updateScoreboard() {
+      document.getElementById('sb-my-score').textContent = myScore;
+      document.getElementById('sb-opp-score').textContent = oppScore;
+      const roundNum = Math.min(5, Math.max(shotsTakenByMe, shotsTakenByOpp) + 1);
+      document.getElementById('sb-round').textContent = roundNum;
+    }
+
+    function prepareTurn() {
+      resetPositions();
+      updateScoreboard();
+      if (shotsTakenByMe >= 5 && shotsTakenByOpp >= 5) {
+        finishMatch();
+        return;
+      }
+      if (myTurnToShoot) {
+        canDrag = true;
+        document.getElementById('game-status').textContent = '나의 슛 차례! 공을 드래그하세요.';
+        document.getElementById('drag-guide').classList.remove('hidden');
+      } else {
+        canDrag = false;
+        document.getElementById('game-status').textContent = `${oppInfo.nickname}의 슛 차례...`;
+        document.getElementById('drag-guide').classList.add('hidden');
+        if (!isMultiplayer) {
+          setTimeout(aiTakeShot, 1300);
+        }
+      }
+    }
+
+    function fireMyShot(dx, dy) {
+      const targetX = Math.max(-5.2, Math.min(5.2, (dx / 45)));
+      const targetY = Math.max(0.4, Math.min(4.2, (dy / 80) + 0.5));
+      const oppKeeper = KEEPERS.find(x => x.id === oppInfo.keeperId) || KEEPERS[0];
+
+      const isOut = Math.abs(targetX) > 3.85 || targetY > 3.1;
+      const saved = !isOut && Math.random() < oppKeeper.saveRate;
+      const isGoal = !isOut && !saved;
+      const keeperDir = saved ? targetX : (Math.random() < 0.5 ? -2.8 : 2.8);
+
+      if (isMultiplayer && conn) {
+        conn.send({ type: 'shot_result', targetX, targetY, keeperDir, isGoal });
+      }
+      playShotAnimation(targetX, targetY, keeperDir, isGoal, isOut, true);
+    }
+
+    function aiTakeShot() {
+      const targetX = (Math.random() * 8.4) - 4.2;
+      const targetY = 0.6 + Math.random() * 2.7;
+      const myKeeper = KEEPERS.find(x => x.id === currentUser.equippedKeeper) || KEEPERS[0];
+      const isOut = Math.abs(targetX) > 3.85 || targetY > 3.1;
+      const saved = !isOut && Math.random() < myKeeper.saveRate;
+      const isGoal = !isOut && !saved;
+      const keeperDir = saved ? targetX : (Math.random() < 0.5 ? -2.8 : 2.8);
+      playShotAnimation(targetX, targetY, keeperDir, isGoal, isOut, false);
+    }
+
+    function applyRemoteShot(targetX, targetY, keeperDir, isGoal) {
+      const isOut = Math.abs(targetX) > 3.85 || targetY > 3.1;
+      playShotAnimation(targetX, targetY, keeperDir, isGoal, isOut, false);
+    }
+
+    function playShotAnimation(tx, ty, kDir, isGoal, isOut, byMe) {
+      isAnimatingShot = true;
+      playSFX('kick');
+      let t = 0;
+      const interval = setInterval(() => {
+        t += 0.045;
+        ball.position.x = THREE.MathUtils.lerp(0, tx, t);
+        ball.position.y = THREE.MathUtils.lerp(0.32, ty, t) + Math.sin(t * Math.PI) * 0.6;
+        ball.position.z = THREE.MathUtils.lerp(7.2, 0, t);
+
+        keeperMesh.position.x = THREE.MathUtils.lerp(0, Math.max(-3.3, Math.min(3.3, kDir)), Math.min(1, t * 1.15));
+        keeperMesh.rotation.z = THREE.MathUtils.lerp(0, kDir > 0 ? -0.6 : 0.6, t);
+
+        if (t >= 1) {
+          clearInterval(interval);
+          const banner = document.getElementById('result-banner');
+          if (isGoal) {
+            banner.textContent = '⚽ GOAL!';
+            banner.style.color = '#ffd166';
+            playSFX('goal');
+            if (byMe) myScore++; else oppScore++;
+          } else if (isOut) {
+            banner.textContent = '빗나감!';
+            banner.style.color = '#adb5bd';
+            playSFX('save');
+          } else {
+            banner.textContent = '🧤 선방!';
+            banner.style.color = '#4cc9f0';
+            playSFX('save');
+          }
+          if (byMe) shotsTakenByMe++; else shotsTakenByOpp++;
+          updateScoreboard();
+
+          setTimeout(() => {
+            isAnimatingShot = false;
+            myTurnToShoot = !myTurnToShoot;
+            prepareTurn();
+          }, 1400);
+        }
+      }, 16);
+    }
+
+    function finishMatch() {
+      let msg = '';
+      if (myScore > oppScore) {
+        currentUser.coins += 50;
+        saveCurrentUser();
+        updateHUD();
+        msg = `🎉 승리! (${myScore}:${oppScore}) 코인 50개 획득!`;
+      } else if (myScore < oppScore) {
+        msg = `😢 패배... (${myScore}:${oppScore}) 코인을 얻지 못했습니다.`;
+      } else {
+        msg = `🤝 무승부! (${myScore}:${oppScore})`;
+      }
+      showModal(`
+        <h2>경기 종료</h2>
+        <p style="text-align:center; font-size:17px; margin:20px 0;">${msg}</p>
+        <button class="btn-primary" style="width:100%;" onclick="closeModal(); enterLobby();">로비로 돌아가기</button>
+      `);
+    }
+
+    // 유틸
+    function showModal(html) {
+      document.getElementById('modal-content').innerHTML = `<button class="modal-close" onclick="closeModal()">✕</button>` + html;
+      document.getElementById('modal-root').classList.remove('hidden');
+    }
+    function closeModal() { document.getElementById('modal-root').classList.add('hidden'); }
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+  </script>
+</body>
+</html>
