@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>3D 축구 승부차기</title>
+  <title>3D 축구 승부차기 스타디움</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
   <style>
@@ -50,7 +50,7 @@
       padding: 20px;
     }
     .auth-card {
-      background: rgba(28, 37, 65, 0.92);
+      background: rgba(28, 37, 65, 0.94);
       border: 2px solid #3a506b;
       border-radius: 20px;
       padding: 32px 28px;
@@ -74,7 +74,7 @@
       align-items: center;
       gap: 8px;
       padding: 10px 14px;
-      background: rgba(11, 19, 43, 0.95);
+      background: rgba(11, 19, 43, 0.96);
       border-bottom: 2px solid #1c2541;
       z-index: 20;
     }
@@ -139,7 +139,7 @@
     }
     .big-box .icon { font-size: 46px; }
     .big-box .label { font-size: 22px; font-weight: 800; }
-    .big-box.extra { border-color: #6c757d; opacity: 0.85; }
+    .big-box.extra { border-color: #6c757d; opacity: 0.88; }
 
     /* 방 선택 화면 */
     #screen-room {
@@ -451,7 +451,7 @@
       </button>
       <button class="big-box extra" onclick="showToast('아직 이벤트가 열리지 않았어요!')">
         <div class="icon">🔒</div>
-        <div class="label">번외게임</div>
+        <div class="label">이벤트</div>
       </button>
     </div>
   </div>
@@ -1016,12 +1016,14 @@
     }
 
     // =========================================
-    // 7. Three.js 3D 경기장 (골대, 공, 선수, 키퍼 확실히 보이도록 개선)
+    // 7. Three.js 3D 스타디움 + 관절형 선수/키퍼
     // =========================================
-    let scene, camera, renderer, ball, keeperMesh, keeperBody, shooterMesh, shooterJersey;
+    let scene, camera, renderer, ball;
+    let keeperRig, shooterRig;
     let isAnimatingShot = false;
     let canDrag = false;
     let dragStart = null;
+    let idleClock = 0;
 
     function resizeRenderer() {
       const container = document.getElementById('canvas-container');
@@ -1046,7 +1048,6 @@
       if (!renderer) {
         initThreeJS();
       }
-      // 화면이 표시된 직후 캔버스 크기 재계산
       requestAnimationFrame(() => {
         resizeRenderer();
         resetPositions();
@@ -1054,124 +1055,235 @@
       });
     }
 
-    function createPlayerModel(jerseyColor, isKeeper) {
-      const group = new THREE.Group();
+    function createHumanRig(jerseyColor, isKeeper) {
+      const root = new THREE.Group();
+      const skinMat = new THREE.MeshPhongMaterial({ color: 0xf1c29b, shininess: 35 });
+      const hairMat = new THREE.MeshPhongMaterial({ color: 0x1e1b18, shininess: 20 });
+      const shortsMat = new THREE.MeshPhongMaterial({ color: 0x14213d });
+      const sockMat = new THREE.MeshPhongMaterial({ color: 0xffffff });
+      const bootMat = new THREE.MeshPhongMaterial({ color: isKeeper ? 0x00f5d4 : 0xffbe0b });
+      const jerseyMat = new THREE.MeshPhongMaterial({ color: jerseyColor, shininess: 40 });
 
-      // 유니폼 상의
-      const jersey = new THREE.Mesh(
-        new THREE.BoxGeometry(0.95, 1.25, 0.5),
-        new THREE.MeshPhongMaterial({ color: jerseyColor })
+      // 골반/엉덩이
+      const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.28, 14), shortsMat);
+      pelvis.position.y = 1.02;
+      root.add(pelvis);
+
+      // 상체(역삼각형 핏)
+      const torsoGroup = new THREE.Group();
+      torsoGroup.position.y = 1.15;
+      const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.34, 0.78, 16), jerseyMat);
+      chest.position.y = 0.39;
+      const shoulderBar = new THREE.Mesh(new THREE.CapsuleGeometry ? new THREE.BoxGeometry(0.96, 0.24, 0.34) : new THREE.BoxGeometry(0.96, 0.24, 0.34), jerseyMat);
+      shoulderBar.position.y = 0.72;
+      torsoGroup.add(chest, shoulderBar);
+
+      // 목 & 머리 & 헤어
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.16, 12), skinMat);
+      neck.position.y = 0.86;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 18, 18), skinMat);
+      head.scale.set(0.92, 1.08, 0.96);
+      head.position.y = 1.12;
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.275, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+      hair.position.set(0, 1.16, -0.02);
+      torsoGroup.add(neck, head, hair);
+
+      // 왼팔 / 오른팔 (관절 피벗)
+      function makeArm(side) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.54, 0.72, 0);
+        const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.095, 0.36, 12), jerseyMat);
+        upper.position.y = -0.18;
+        const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.075, 0.34, 12), skinMat);
+        fore.position.y = -0.5;
+        const handMat = isKeeper ? new THREE.MeshPhongMaterial({ color: 0xff006e }) : skinMat;
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(isKeeper ? 0.15 : 0.1, 12, 12), handMat);
+        hand.scale.set(1, isKeeper ? 1.25 : 1, 0.75);
+        hand.position.y = -0.7;
+        pivot.add(upper, fore, hand);
+        return pivot;
+      }
+      const leftArm = makeArm(-1);
+      const rightArm = makeArm(1);
+      torsoGroup.add(leftArm, rightArm);
+      root.add(torsoGroup);
+
+      // 왼다리 / 오른다리 (관절 피벗)
+      function makeLeg(side) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.22, 0.95, 0);
+        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.46, 12), shortsMat);
+        thigh.position.y = -0.23;
+        const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.085, 0.44, 12), sockMat);
+        calf.position.y = -0.66;
+        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.13, 0.36), bootMat);
+        boot.position.set(0, -0.9, 0.08);
+        pivot.add(thigh, calf, boot);
+        return pivot;
+      }
+      const leftLeg = makeLeg(-1);
+      const rightLeg = makeLeg(1);
+      root.add(leftLeg, rightLeg);
+
+      return { root, torsoGroup, leftArm, rightArm, leftLeg, rightLeg, jerseyMat };
+    }
+
+    function createStripeGrassTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      const stripes = 12;
+      for (let i = 0; i < stripes; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#2b9348' : '#248232';
+        ctx.fillRect(0, (c.height / stripes) * i, c.width, c.height / stripes);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      return tex;
+    }
+
+    function createAdTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0b132b';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = '#ffd166';
+      ctx.font = 'bold 54px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('WORLD CUP STADIUM  •  3D PENALTY', c.width / 2, c.height / 2);
+      return new THREE.CanvasTexture(c);
+    }
+
+    function buildStadium(scene) {
+      // 잔디 필드
+      const grass = new THREE.Mesh(
+        new THREE.PlaneGeometry(64, 64),
+        new THREE.MeshLambertMaterial({ map: createStripeGrassTexture() })
       );
-      jersey.position.y = 1.35;
+      grass.rotation.x = -Math.PI / 2;
+      scene.add(grass);
 
-      // 머리
-      const head = new THREE.Mesh(
-        new THREE.SphereGeometry(0.34, 16, 16),
-        new THREE.MeshPhongMaterial({ color: 0xffd1a9 })
+      // 페널티 박스 라인
+      const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const goalLine = new THREE.Mesh(new THREE.PlaneGeometry(24, 0.16), lineMat);
+      goalLine.rotation.x = -Math.PI / 2;
+      goalLine.position.set(0, 0.02, 0);
+      const boxFront = new THREE.Mesh(new THREE.PlaneGeometry(24, 0.16), lineMat);
+      boxFront.rotation.x = -Math.PI / 2;
+      boxFront.position.set(0, 0.02, 11);
+      const boxLeft = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 11), lineMat);
+      boxLeft.rotation.x = -Math.PI / 2;
+      boxLeft.position.set(-12, 0.02, 5.5);
+      const boxRight = boxLeft.clone();
+      boxRight.position.set(12, 0.02, 5.5);
+      scene.add(goalLine, boxFront, boxLeft, boxRight);
+
+      // 골대
+      const postMat = new THREE.MeshPhongMaterial({ color: 0xffffff });
+      const leftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.5, 16), postMat);
+      leftPost.position.set(-4.3, 1.75, 0);
+      const rightPost = leftPost.clone();
+      rightPost.position.set(4.3, 1.75, 0);
+      const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 8.88, 16), postMat);
+      crossbar.rotation.z = Math.PI / 2;
+      crossbar.position.set(0, 3.5, 0);
+      const net = new THREE.Mesh(
+        new THREE.PlaneGeometry(8.6, 3.5),
+        new THREE.MeshBasicMaterial({ color: 0xf8f9fa, wireframe: true, transparent: true, opacity: 0.42 })
       );
-      head.position.y = 2.35;
+      net.position.set(0, 1.75, -1.4);
+      scene.add(leftPost, rightPost, crossbar, net);
 
-      // 다리 두 개
-      const legMat = new THREE.MeshPhongMaterial({ color: 0x1d3557 });
-      const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.75, 0.35), legMat);
-      leftLeg.position.set(-0.24, 0.38, 0);
-      const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.75, 0.35), legMat);
-      rightLeg.position.set(0.24, 0.38, 0);
+      // LED 광고판 (골대 뒤)
+      const adBoard = new THREE.Mesh(
+        new THREE.PlaneGeometry(24, 1.6),
+        new THREE.MeshBasicMaterial({ map: createAdTexture() })
+      );
+      adBoard.position.set(0, 0.85, -5.5);
+      scene.add(adBoard);
 
-      group.add(jersey, head, leftLeg, rightLeg);
+      // 3면 관중석 + 관중 점들
+      const standMat = new THREE.MeshLambertMaterial({ color: 0x1d3557 });
+      const backStand = new THREE.Mesh(new THREE.BoxGeometry(46, 11, 8), standMat);
+      backStand.position.set(0, 5.5, -14);
+      const leftStand = new THREE.Mesh(new THREE.BoxGeometry(8, 10, 38), standMat);
+      leftStand.position.set(-22, 5, 2);
+      const rightStand = leftStand.clone();
+      rightStand.position.set(22, 5, 2);
+      scene.add(backStand, leftStand, rightStand);
 
-      // 키퍼면 글러브 추가
-      if (isKeeper) {
-        const gloveMat = new THREE.MeshPhongMaterial({ color: 0xffbe0b });
-        const leftGlove = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), gloveMat);
-        leftGlove.position.set(-0.68, 1.45, 0.15);
-        const rightGlove = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), gloveMat);
-        rightGlove.position.set(0.68, 1.45, 0.15);
-        group.add(leftGlove, rightGlove);
+      // 컬러풀한 관중 인스턴스
+      const crowdGeo = new THREE.BoxGeometry(0.55, 0.65, 0.55);
+      const crowdColors = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0x6a4c93, 0xffffff];
+      for (let row = 0; row < 4; row++) {
+        for (let col = -18; col <= 18; col += 1.4) {
+          const mat = new THREE.MeshLambertMaterial({ color: crowdColors[Math.abs(Math.floor(col + row * 3)) % crowdColors.length] });
+          const fan = new THREE.Mesh(crowdGeo, mat);
+          fan.position.set(col, 4.2 + row * 1.4, -10.5 - row * 0.7);
+          scene.add(fan);
+        }
       }
 
-      return { group, jersey };
+      // 4개 조명탑
+      const poleMat = new THREE.MeshPhongMaterial({ color: 0xadb5bd });
+      const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
+      const coords = [[-20, -14], [20, -14], [-20, 18], [20, 18]];
+      coords.forEach(([x, z]) => {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 20, 10), poleMat);
+        pole.position.set(x, 10, z);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 0.6), lampMat);
+        lamp.position.set(x, 20.2, z);
+        lamp.lookAt(0, 0, 4);
+        scene.add(pole, lamp);
+      });
     }
 
     function initThreeJS() {
       const container = document.getElementById('canvas-container');
       scene = new THREE.Scene();
       scene.background = new THREE.Color(0x4ea8de);
-      scene.fog = new THREE.Fog(0x4ea8de, 25, 70);
+      scene.fog = new THREE.Fog(0x4ea8de, 28, 78);
 
-      camera = new THREE.PerspectiveCamera(52, 1, 0.1, 120);
-      camera.position.set(0, 3.4, 13.5);
-      camera.lookAt(0, 1.5, 1.5);
+      camera = new THREE.PerspectiveCamera(50, 1, 0.1, 140);
+      camera.position.set(0, 3.6, 13.8);
+      camera.lookAt(0, 1.6, 1.6);
 
       renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       container.innerHTML = '';
       container.appendChild(renderer.domElement);
 
-      // 조명
-      scene.add(new THREE.AmbientLight(0xffffff, 0.9));
-      const sun = new THREE.DirectionalLight(0xffffff, 0.9);
-      sun.position.set(10, 20, 12);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.92));
+      const sun = new THREE.DirectionalLight(0xffffff, 0.95);
+      sun.position.set(12, 24, 14);
       scene.add(sun);
 
-      // 잔디 필드
-      const grass = new THREE.Mesh(
-        new THREE.PlaneGeometry(50, 50),
-        new THREE.MeshLambertMaterial({ color: 0x2b9348 })
-      );
-      grass.rotation.x = -Math.PI / 2;
-      scene.add(grass);
+      buildStadium(scene);
 
-      // 페널티 박스 흰색 라인
-      const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      const baseLine = new THREE.Mesh(new THREE.PlaneGeometry(14, 0.12), lineMat);
-      baseLine.rotation.x = -Math.PI / 2;
-      baseLine.position.set(0, 0.02, 0);
-      scene.add(baseLine);
+      // 골키퍼 & 슈터(관절형 인체 모델)
+      keeperRig = createHumanRig(0xe63946, true);
+      keeperRig.root.position.set(0, 0, 0.8);
+      scene.add(keeperRig.root);
 
-      // 골대 (왼쪽 기둥, 오른쪽 기둥, 크로스바, 골망)
-      const postMat = new THREE.MeshPhongMaterial({ color: 0xffffff });
-      const leftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.4, 16), postMat);
-      leftPost.position.set(-4.2, 1.7, 0);
-      const rightPost = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.4, 16), postMat);
-      rightPost.position.set(4.2, 1.7, 0);
-      const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 8.68, 16), postMat);
-      crossbar.rotation.z = Math.PI / 2;
-      crossbar.position.set(0, 3.4, 0);
+      shooterRig = createHumanRig(0x0077b6, false);
+      shooterRig.root.position.set(-1.35, 0, 8.8);
+      shooterRig.root.rotation.y = Math.PI;
+      scene.add(shooterRig.root);
 
-      const net = new THREE.Mesh(
-        new THREE.PlaneGeometry(8.4, 3.4),
-        new THREE.MeshBasicMaterial({ color: 0xe9ecef, wireframe: true, transparent: true, opacity: 0.45 })
-      );
-      net.position.set(0, 1.7, -1.2);
-      scene.add(leftPost, rightPost, crossbar, net);
-
-      // 골키퍼 모델
-      const keeperObj = createPlayerModel(0xe63946, true);
-      keeperMesh = keeperObj.group;
-      keeperBody = keeperObj.jersey;
-      keeperMesh.position.set(0, 0, 0.8);
-      scene.add(keeperMesh);
-
-      // 필드 선수(슈터) 모델
-      const shooterObj = createPlayerModel(0x0077b6, false);
-      shooterMesh = shooterObj.group;
-      shooterJersey = shooterObj.jersey;
-      shooterMesh.position.set(-1.3, 0, 8.6);
-      shooterMesh.rotation.y = Math.PI; // 골대를 바라보게 배치
-      scene.add(shooterMesh);
-
-      // 축구공 (오각형 패턴 느낌의 큼직한 공)
+      // 축구공
       ball = new THREE.Mesh(
         new THREE.SphereGeometry(0.38, 24, 24),
-        new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 80 })
+        new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 85 })
       );
       ball.position.set(0, 0.38, 7.6);
       scene.add(ball);
 
       window.addEventListener('resize', resizeRenderer);
 
-      // 드래그 이벤트 (공 차기)
+      // 드래그 슈팅
       renderer.domElement.addEventListener('pointerdown', (e) => {
         if (!canDrag || isAnimatingShot) return;
         dragStart = { x: e.clientX, y: e.clientY };
@@ -1197,29 +1309,42 @@
 
     function animateThree() {
       requestAnimationFrame(animateThree);
+      idleClock += 0.05;
+      if (keeperRig && !isAnimatingShot) {
+        // 키퍼 준비 자세 호흡/무릎 바운스
+        keeperRig.root.position.y = Math.abs(Math.sin(idleClock * 1.4)) * 0.06;
+        keeperRig.leftArm.rotation.z = 0.35 + Math.sin(idleClock * 1.4) * 0.08;
+        keeperRig.rightArm.rotation.z = -0.35 - Math.sin(idleClock * 1.4) * 0.08;
+      }
       if (renderer && scene && camera) {
         renderer.render(scene, camera);
       }
     }
 
     function resetPositions() {
-      if (!ball || !keeperMesh || !shooterMesh) return;
+      if (!ball || !keeperRig || !shooterRig) return;
       ball.position.set(0, 0.38, 7.6);
       ball.rotation.set(0, 0, 0);
 
-      keeperMesh.position.set(0, 0, 0.8);
-      keeperMesh.rotation.set(0, 0, 0);
+      keeperRig.root.position.set(0, 0, 0.8);
+      keeperRig.root.rotation.set(0, 0, 0);
+      keeperRig.leftArm.rotation.set(0, 0, 0.35);
+      keeperRig.rightArm.rotation.set(0, 0, -0.35);
+      keeperRig.leftLeg.rotation.set(0, 0, 0);
+      keeperRig.rightLeg.rotation.set(0, 0, 0);
 
-      shooterMesh.position.set(-1.3, 0, 8.6);
-      shooterMesh.rotation.set(0, Math.PI, 0);
+      shooterRig.root.position.set(-1.35, 0, 8.8);
+      shooterRig.root.rotation.set(0, Math.PI, 0);
+      shooterRig.rightLeg.rotation.set(0, 0, 0);
+      shooterRig.leftLeg.rotation.set(0, 0, 0);
 
       const activeKeeperId = myTurnToShoot ? oppInfo.keeperId : currentUser.equippedKeeper;
       const kData = KEEPERS.find(x => x.id === activeKeeperId) || KEEPERS[0];
-      keeperBody.material.color.set(kData.color);
+      keeperRig.jerseyMat.color.set(kData.color);
 
       const activeUniformId = myTurnToShoot ? currentUser.equippedUniform : oppInfo.uniformId;
       const uData = UNIFORMS.find(x => x.id === activeUniformId) || UNIFORMS[0];
-      shooterJersey.material.color.set(uData.color);
+      shooterRig.jerseyMat.color.set(uData.color);
 
       document.getElementById('result-banner').textContent = '';
     }
@@ -1257,10 +1382,10 @@
       const targetY = Math.max(0.45, Math.min(4.2, (dy / 80) + 0.5));
       const oppKeeper = KEEPERS.find(x => x.id === oppInfo.keeperId) || KEEPERS[0];
 
-      const isOut = Math.abs(targetX) > 4.05 || targetY > 3.25;
+      const isOut = Math.abs(targetX) > 4.15 || targetY > 3.35;
       const saved = !isOut && Math.random() < oppKeeper.saveRate;
       const isGoal = !isOut && !saved;
-      const keeperDir = saved ? targetX : (Math.random() < 0.5 ? -2.9 : 2.9);
+      const keeperDir = saved ? targetX : (Math.random() < 0.5 ? -3.0 : 3.0);
 
       if (isMultiplayer && conn) {
         conn.send({ type: 'shot_result', targetX, targetY, keeperDir, isGoal });
@@ -1272,15 +1397,15 @@
       const targetX = (Math.random() * 8.6) - 4.3;
       const targetY = 0.6 + Math.random() * 2.7;
       const myKeeper = KEEPERS.find(x => x.id === currentUser.equippedKeeper) || KEEPERS[0];
-      const isOut = Math.abs(targetX) > 4.05 || targetY > 3.25;
+      const isOut = Math.abs(targetX) > 4.15 || targetY > 3.35;
       const saved = !isOut && Math.random() < myKeeper.saveRate;
       const isGoal = !isOut && !saved;
-      const keeperDir = saved ? targetX : (Math.random() < 0.5 ? -2.9 : 2.9);
+      const keeperDir = saved ? targetX : (Math.random() < 0.5 ? -3.0 : 3.0);
       playShotAnimation(targetX, targetY, keeperDir, isGoal, isOut, false);
     }
 
     function applyRemoteShot(targetX, targetY, keeperDir, isGoal) {
-      const isOut = Math.abs(targetX) > 4.05 || targetY > 3.25;
+      const isOut = Math.abs(targetX) > 4.15 || targetY > 3.35;
       playShotAnimation(targetX, targetY, keeperDir, isGoal, isOut, false);
     }
 
@@ -1290,19 +1415,25 @@
       let t = 0;
       const interval = setInterval(() => {
         t += 0.045;
-        // 선수 킥 모션
-        shooterMesh.position.z = THREE.MathUtils.lerp(8.6, 7.9, Math.min(1, t * 2));
 
-        // 공 이동 및 회전
+        // 슈터 도움닫기 & 킥 스윙
+        shooterRig.root.position.z = THREE.MathUtils.lerp(8.8, 8.05, Math.min(1, t * 2.2));
+        shooterRig.rightLeg.rotation.x = Math.sin(Math.min(1, t * 2) * Math.PI) * 1.15;
+
+        // 공 궤적
         ball.position.x = THREE.MathUtils.lerp(0, tx, t);
         ball.position.y = THREE.MathUtils.lerp(0.38, ty, t) + Math.sin(t * Math.PI) * 0.55;
-        ball.position.z = THREE.MathUtils.lerp(7.6, -0.5, t);
-        ball.rotation.x += 0.35;
+        ball.position.z = THREE.MathUtils.lerp(7.6, -0.7, t);
+        ball.rotation.x += 0.38;
         ball.rotation.y += 0.25;
 
         // 키퍼 다이빙
-        keeperMesh.position.x = THREE.MathUtils.lerp(0, Math.max(-3.4, Math.min(3.4, kDir)), Math.min(1, t * 1.15));
-        keeperMesh.rotation.z = THREE.MathUtils.lerp(0, kDir > 0 ? -0.65 : 0.65, t);
+        const diveX = Math.max(-3.5, Math.min(3.5, kDir));
+        keeperRig.root.position.x = THREE.MathUtils.lerp(0, diveX, Math.min(1, t * 1.18));
+        keeperRig.root.position.y = THREE.MathUtils.lerp(0, 0.35, Math.sin(Math.min(1, t) * Math.PI));
+        keeperRig.root.rotation.z = THREE.MathUtils.lerp(0, kDir > 0 ? -1.15 : 1.15, Math.min(1, t * 1.2));
+        keeperRig.leftArm.rotation.z = 1.2;
+        keeperRig.rightArm.rotation.z = -1.2;
 
         if (t >= 1) {
           clearInterval(interval);
